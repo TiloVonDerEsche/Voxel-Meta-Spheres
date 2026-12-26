@@ -1336,10 +1336,22 @@ void handle_ambient_intensity() {
   snprintf(rocString, sizeof(rocString), "Rate of Change: %u", rate_of_change);
 }
 
+static int rerender_cooldown_active = 0;
+static void clear_rerender_cooldown(int trash) {(void)trash;
+    rerender_cooldown_active = 0;}
+
+void handle_rerender() {
+    if (keys['r'] && !rerender_cooldown_active) {
+        rerender_cooldown_active = 1;
+        glutTimerFunc(200, clear_rerender_cooldown, 0);
+        plot_track_list(); // Re-Render
+    }
+}
+
 void handle_keyboard(int garbage) {
     handle_movement();
     handle_ambient_intensity();
-    if (keys['r']) { plot_track_list(); } //Re-Render
+    handle_rerender();
     if (keys['u']) { point_cam_at_target(); }
 
     glutPostRedisplay();
