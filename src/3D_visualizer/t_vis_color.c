@@ -29,9 +29,12 @@ DWORD pipeReaderThreadId = 0;
 pthread_t pipeReaderThread;
 #endif
 
+#include <limits.h>
 // Atomic variable shared between background pipe_reader thread and OpenGL main thread
 #include <atomic>
 std::atomic<unsigned int> current_TID(0);
+std::atomic<bool> replot_requested(false); //Sentinel val UINT_MAX
+
 
 #include "cm/cm.h" //color_mapper
 int compile_color_config(FILE* fp);
@@ -252,8 +255,13 @@ void* pipe_reader_thread(void* arg) {
         if (bytes_read <= 0) { break; }
         //NOTE might cause unintended exiting
 #endif
-
-        if (received_value < numTracks) {
+        //sentinel value, used as signal for replot,
+        //due to external track_list.csv modification
+        if (received_value == UINT32_MAX) {
+            replot_requested.store(true, std::memory_order_release);
+            printf("[3D_Vis] Background thread received replot sentinel.\n");
+            continue; //skip T_ID logic
+        } else if (received_value < numTracks) {
             current_TID = received_value;
         } else {
             current_TID = numTracks - 1;
@@ -813,7 +821,7 @@ void point_cam_at_target() {
 
 void plot_track_list() {
   cleanup_plot_resources(); //clean previous plot
-  read_track_list(config.tracks_to_plot);
+      read_track_list(config.tracks_to_plot);
 
   // Initialize Shaders and GPU Instanced Buffers
   initShaders();
@@ -1340,13 +1348,18 @@ static int rerender_cooldown_active = 0;
 static void clear_rerender_cooldown(int trash) {(void)trash;
     rerender_cooldown_active = 0;}
 
-void handle_rerender() {
-    if (keys['r'] && !rerender_cooldown_active) {
-        rerender_cooldown_active = 1;
-        glutTimerFunc(200, clear_rerender_cooldown, 0);
-        plot_track_list(); // Re-Render
+    void handle_rerender() {
+        bool replot_from_pipe =
+         replot_requested.exchange(false, std::memory_order_acq_rel);
+
+        if ((keys['r'] || replot_from_pipe) &&
+             !rerender_cooldown_active) {
+            rerender_cooldown_active = 1;
+            glutTimerFunc(100, clear_rerender_cooldown, 0);
+            plot_track_list(); // Re-Render
+        }
     }
-}
+
 
 void handle_keyboard(int garbage) {
     handle_movement();
