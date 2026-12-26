@@ -1,0 +1,6 @@
+Create a live interactive nc_interpreter, like the python one
+So f.e. make then delta changes to track_list.csv
+
+Then add a re-render option to the visualizer.
+-> Make a nc-code change, save the file, and have the visualizer re-render instantly.
+  > With that create animations, of approaching metaballs
