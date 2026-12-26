@@ -1205,47 +1205,57 @@ void specialKeyUp(int key, int x, int y) {
     if (rate_of_change < 1) { rate_of_change = 1; } // lower clamp to 1
 }
 
-void handle_movement(int garbage) {
-    float speed = SPEED * rate_of_change;
 
-    if (currentCamMode == CAM_FREECAM) {
-        float yawRad = camYaw * M_PI / 180.0f;
-        float forwardX = sinf(yawRad), forwardY = cosf(yawRad);
-        float rightX = cosf(yawRad), rightY = -sinf(yawRad);
+void handle_movement() {
+  float speed = SPEED * rate_of_change;
 
-        if (keys['w']) { camX += forwardX * speed; camY += forwardY * speed; }
-        if (keys['s']) { camX -= forwardX * speed; camY -= forwardY * speed; }
-        if (keys['a']) { camX -= rightX * speed; camY -= rightY * speed; }
-        if (keys['d']) { camX += rightX * speed; camY += rightY * speed; }
-        if (keys[' ']) { camZ += speed; }
-        if (keys['c']) { camZ -= speed; }
-    } else { //CAM_ORBIT
-        //TODO set sensitivity via plot.cconf or sensitivity sliders
-        //-> perhaps save sens in plot.cconf and adjust them live via sliders
-        float orbit_speed_factor = 1.0;
-        if (keys['w']) { orbitRadius -= speed * orbit_speed_factor;
-        if(orbitRadius < 1.0f) {orbitRadius = 1.0f;}}
-        if (keys['s']) { orbitRadius += speed * orbit_speed_factor; }
-        // A/D move the camera along the orbit circle around the target vertex
-        if (keys['a']) { orbitAngle -= speed * 2.0f; }
-        if (keys['d']) { orbitAngle += speed * 2.0f; }
-        // SPACE/C can be used to elevate the orbit plane or angle relative to the XY plane
-        if (keys[' ']) { orbitPitch += speed * 2.0f; if (orbitPitch > 89.0f) {orbitPitch = 89.0f;}}
-        if (keys['c']) { orbitPitch -= speed * 2.0f; if (orbitPitch < -89.0f) {orbitPitch = -89.0f;}}
-    }
+  if (currentCamMode == CAM_FREECAM) {
+      float yawRad = camYaw * M_PI / 180.0f;
+      float forwardX = sinf(yawRad), forwardY = cosf(yawRad);
+      float rightX = cosf(yawRad), rightY = -sinf(yawRad);
 
-    unsigned int ambient_changed = 0;
-    if (keys['i']) { ambientIntensity += 0.01f; if (ambientIntensity > 1.0f) ambientIntensity = 1.0f; ambient_changed = 1; }
-    else if (keys['k']) { ambientIntensity -= 0.01f; if (ambientIntensity < 0.0f) ambientIntensity = 0.0f; ambient_changed = 1; }
+      if (keys['w']) { camX += forwardX * speed; camY += forwardY * speed; }
+      if (keys['s']) { camX -= forwardX * speed; camY -= forwardY * speed; }
+      if (keys['a']) { camX -= rightX * speed; camY -= rightY * speed; }
+      if (keys['d']) { camX += rightX * speed; camY += rightY * speed; }
+      if (keys[' ']) { camZ += speed; }
+      if (keys['c']) { camZ -= speed; }
+  } else { //CAM_ORBIT
+      //TODO set sensitivity via plot.cconf or sensitivity sliders
+      //-> perhaps save sens in plot.cconf and adjust them live via sliders
+      float orbit_speed_factor = 1.0;
+      if (keys['w']) { orbitRadius -= speed * orbit_speed_factor;
+      if(orbitRadius < 1.0f) {orbitRadius = 1.0f;}}
+      if (keys['s']) { orbitRadius += speed * orbit_speed_factor; }
+      // A/D move the camera along the orbit circle around the target vertex
+      if (keys['a']) { orbitAngle -= speed * 2.0f; }
+      if (keys['d']) { orbitAngle += speed * 2.0f; }
+      // SPACE/C can be used to elevate the orbit plane or angle relative to the XY plane
+      if (keys[' ']) { orbitPitch += speed * 2.0f; if (orbitPitch > 89.0f) {orbitPitch = 89.0f;}}
+      if (keys['c']) { orbitPitch -= speed * 2.0f; if (orbitPitch < -89.0f) {orbitPitch = -89.0f;}}
+  }
+}
 
-    if (ambient_changed) {
-        snprintf(ambientString, sizeof(ambientString), "Ambient Light Intensity: %.2f", ambientIntensity);
-    }
+void handle_ambient_intensity() {
+  unsigned int ambient_changed = 0;
+  if (keys['i']) { ambientIntensity += 0.01f; if (ambientIntensity > 1.0f) ambientIntensity = 1.0f; ambient_changed = 1; }
+  else if (keys['k']) { ambientIntensity -= 0.01f; if (ambientIntensity < 0.0f) ambientIntensity = 0.0f; ambient_changed = 1; }
 
-    snprintf(rocString, sizeof(rocString), "Rate of Change: %u", rate_of_change);
+  //Update Debug Sidepanel
+  if (ambient_changed) {
+      snprintf(ambientString, sizeof(ambientString), "Ambient Light Intensity: %.2f", ambientIntensity);
+  }
+
+  snprintf(rocString, sizeof(rocString), "Rate of Change: %u", rate_of_change);
+}
+
+void handle_keyboard(int garbage) {
+    handle_movement();
+    handle_ambient_intensity();
+
 
     glutPostRedisplay();
-    glutTimerFunc(16, handle_movement, 0);
+    glutTimerFunc(16, handle_keyboard, 0);
 }
 
 void plot_track_list() {
@@ -1334,7 +1344,7 @@ int main(int argc, char** argv) {
     glutKeyboardUpFunc(keyUp);
     glutSpecialFunc(specialKeyDown);
     glutSpecialUpFunc(specialKeyUp);
-    glutTimerFunc(0, handle_movement, 0);
+    glutTimerFunc(0, handle_keyboard, 0);
     glutCloseFunc(close_window_callback);
 
     plot_track_list();
