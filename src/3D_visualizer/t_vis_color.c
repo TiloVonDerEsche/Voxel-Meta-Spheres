@@ -746,6 +746,21 @@ static void makeLookAtMat4(
 
 //-------------------------------
 //TODO Refactor this giant file
+void point_cam_at_target() {
+  // camera facing current_track start point
+  if (numTracks > 0) { //TODO make this work
+          smoothTargetX = targetX;
+          smoothTargetY = targetY;
+          smoothTargetZ = targetZ;
+          camX = targetX;
+          camY = targetY - 50.0f;
+          camZ = targetZ + 10.0f;
+          orbitRadius = 50.0f;
+          orbitAngle = 0.0f;
+          orbitPitch = 15.0f;
+  }
+}
+
 void plot_track_list() {
   read_track_list(config.tracks_to_plot);
 
@@ -1274,6 +1289,7 @@ void handle_keyboard(int garbage) {
     handle_movement();
     handle_ambient_intensity();
     if (keys['r']) { plot_track_list(); } //Re-Render
+    if (keys['u']) { point_cam_at_target(); }
 
     glutPostRedisplay();
     glutTimerFunc(16, handle_keyboard, 0);
@@ -1282,24 +1298,6 @@ void handle_keyboard(int garbage) {
 
 int main(int argc, char** argv) {
     read_config("plot.cconf", &config);
-
-    // Initialize camera facing track 0's start point
-    //TODO make this work
-    if (numTracks > 0) {
-            targetX = tracks[0].start_x;
-            targetY = tracks[0].start_y;
-            targetZ = tracks[0].start_z;
-            smoothTargetX = targetX;
-            smoothTargetY = targetY;
-            smoothTargetZ = targetZ;
-            camX = targetX;
-            camY = targetY - 50.0f;
-            camZ = targetZ + 10.0f;
-            orbitRadius = 50.0f;
-            orbitAngle = 0.0f;
-            orbitPitch = 15.0f;
-        }
-
 
     //glut init routine
     glutInit(&argc, argv);
@@ -1333,9 +1331,6 @@ int main(int argc, char** argv) {
     glEnable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 
-    //Start the background thread to listen to the Dashboard via stdin pipe
-    start_pipe_listener_thread();
-
     //register callbacks
     glutDisplayFunc(display);
     glutReshapeFunc(reshape);
@@ -1350,7 +1345,15 @@ int main(int argc, char** argv) {
     glutTimerFunc(0, handle_keyboard, 0);
     glutCloseFunc(close_window_callback);
 
+    //Start the background thread to listen to the Dashboard via stdin pipe
+    start_pipe_listener_thread();
+
     plot_track_list();
+    //Init target
+    if (numTracks > 0) {
+    targetX = tracks[0].start_x;
+    targetY = tracks[0].start_y;
+    targetZ = tracks[0].start_z; }
 
     printf("[3D_Vis] Entering GLUT main loop...\n");
     glutMainLoop();
