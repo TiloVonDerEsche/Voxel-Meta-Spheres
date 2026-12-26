@@ -743,6 +743,27 @@ static void makeLookAtMat4(
     outMat[3] = 0.0f;outMat[7] = 0.0f;outMat[11] = 0.0f;outMat[15] = 1.0f;
 }
 
+
+//-------------------------------
+//TODO Refactor this giant file
+void plot_track_list() {
+  read_track_list(config.tracks_to_plot);
+
+  // Initialize Shaders and GPU Instanced Buffers
+  initShaders();
+  initInstancedBuffers();
+
+  // Compile compute shader once & build initial voxel metaball VBO on GPU
+  float testVoxelSize = 0.1f;
+  float testMergeThreshold = 0.1f;
+  initVoxelMetaballGPU(
+      tracks,
+      numTracks,
+      testVoxelSize,
+      testMergeThreshold,
+      computeShaderSource // your #version 430 core compute shader string
+  );
+}
 //---------------------------------
 
 void cameraText(void)
@@ -1252,30 +1273,12 @@ void handle_ambient_intensity() {
 void handle_keyboard(int garbage) {
     handle_movement();
     handle_ambient_intensity();
-
+    if (keys['r']) { plot_track_list(); } //Re-Render
 
     glutPostRedisplay();
     glutTimerFunc(16, handle_keyboard, 0);
 }
 
-void plot_track_list() {
-  read_track_list(config.tracks_to_plot);
-
-  // Initialize Shaders and GPU Instanced Buffers
-  initShaders();
-  initInstancedBuffers();
-
-  // Compile compute shader once & build initial voxel metaball VBO on GPU
-  float testVoxelSize = 0.1f;
-  float testMergeThreshold = 0.1f;
-  initVoxelMetaballGPU(
-      tracks,
-      numTracks,
-      testVoxelSize,
-      testMergeThreshold,
-      computeShaderSource // your #version 430 core compute shader string
-  );
-}
 
 int main(int argc, char** argv) {
     read_config("plot.cconf", &config);
