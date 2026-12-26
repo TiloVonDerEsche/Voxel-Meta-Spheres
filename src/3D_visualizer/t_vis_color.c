@@ -70,7 +70,7 @@ char rocString[32] = "Rate of Change: 1";
 float ambientIntensity = 0.2f;
 char ambientString[32] = "Ambient Light Intensity: 0.2";
 
-char TID_String[16] = "T_ID: 0";
+char TID_String[16] =    "T_ID: 0";
 char camStrPos[32] =     "Pos: (0.0, 0.0, 0.0)";
 char camStrTarget[32] =  "Target: (0.0, 0.0, 0.0)";
 char camStrYaw[32] =     "Yaw: 0.0°";
@@ -1248,9 +1248,27 @@ void handle_movement(int garbage) {
     glutTimerFunc(16, handle_movement, 0);
 }
 
+void plot_track_list() {
+  read_track_list(config.tracks_to_plot);
+
+  // Initialize Shaders and GPU Instanced Buffers
+  initShaders();
+  initInstancedBuffers();
+
+  // Compile compute shader once & build initial voxel metaball VBO on GPU
+  float testVoxelSize = 0.1f;
+  float testMergeThreshold = 0.1f;
+  initVoxelMetaballGPU(
+      tracks,
+      numTracks,
+      testVoxelSize,
+      testMergeThreshold,
+      computeShaderSource // your #version 430 core compute shader string
+  );
+}
+
 int main(int argc, char** argv) {
     read_config("plot.cconf", &config);
-    read_track_list(config.tracks_to_plot);
 
     // Initialize camera facing track 0's start point
     //TODO make this work
@@ -1299,26 +1317,8 @@ int main(int argc, char** argv) {
     printf("OpenGL Version: %s\n", version);
     //------
 
-
-
-
     glEnable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-
-    // Initialize Shaders and GPU Instanced Buffers
-    initShaders();
-    initInstancedBuffers();
-
-    // Compile compute shader once & build initial voxel metaball VBO on GPU
-    float testVoxelSize = 0.1f;
-    float testMergeThreshold = 0.1f;
-    initVoxelMetaballGPU(
-        tracks,
-        numTracks,
-        testVoxelSize,
-        testMergeThreshold,
-        computeShaderSource // your #version 430 core compute shader string
-    );
 
     //Start the background thread to listen to the Dashboard via stdin pipe
     start_pipe_listener_thread();
@@ -1336,6 +1336,8 @@ int main(int argc, char** argv) {
     glutSpecialUpFunc(specialKeyUp);
     glutTimerFunc(0, handle_movement, 0);
     glutCloseFunc(close_window_callback);
+
+    plot_track_list();
 
     printf("[3D_Vis] Entering GLUT main loop...\n");
     glutMainLoop();
