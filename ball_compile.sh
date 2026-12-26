@@ -1,1 +1,1 @@
-cd ~/work/nc_interpreter/src/metaball_vis/ && make && cd ~/work/nc_interpreter/
+cd ~/work/metaballs/src/3D_visualizer/ && make && cd ~/work/metaballs/
