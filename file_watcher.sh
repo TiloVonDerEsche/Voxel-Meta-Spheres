@@ -1,3 +1,7 @@
+echo "Running file_watcher.sh!"
+echo "Listening to modifications of test.nc..."
+echo "If modified, sending UINT32_MAX, to /tmp/vis_replot.fifo!"
+
 set -eu
 
 REPO_DIR="/home/tilo/work/metaballs"
