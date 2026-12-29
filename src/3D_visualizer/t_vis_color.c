@@ -1283,7 +1283,7 @@ static void appendTextQuads(std::vector<float>& outVerts, const char* text,
             y += glyphH + 4.0f;
             continue;
         }
-        if (c == 0xC2u && (unsigned char)*(p++) == 0xB0u) {
+        if (c == 0xC2u && (unsigned char)*(++p) == 0xB0u) {
             // Draw degree glyph '°' using 'o'
             c = 'o';
         }
