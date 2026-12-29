@@ -1,5 +1,5 @@
 # --- Configuration ---
-SRC = ./t_vis_color.c
+SRC = ./main.c
 ROOT_DIR = ./../../
 MXE_PATH = /home/tilo/res/mxe
 SUFFIX = _x86_64
