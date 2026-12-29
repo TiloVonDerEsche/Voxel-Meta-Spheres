@@ -13,7 +13,9 @@
 #include "helper_funcs.h"
 #include "shaders_embedded.h"
 
-
+//For new OpenGL version renderUI
+#include <vector>
+#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -132,7 +134,11 @@ typedef struct {
 
 
 
-/************************** GLSL Shaders **************************************/
+
+/************************ GLSL Shaders ********************************/
+
+
+//******************Vertex & Fragment Shaders**********************//
 GLuint compileShader(GLenum type, const char* source) {
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &source, NULL);
@@ -151,6 +157,8 @@ GLuint compileShader(GLenum type, const char* source) {
     return shader;
 }
 
+
+//************Compute Shader************//
 GLuint compileComputeShader(const char* source) {
     if (!source || source[0] == '\0') {
         fprintf(stderr, "ERROR: Compute shader source is empty or NULL.\n");
@@ -221,6 +229,90 @@ void initShaders() {
     glDeleteShader(vs);
     glDeleteShader(fs);
 }
+//********************2D Shader for Sidebar*******************//
+static GLuint uiRectProgram = 0;
+static GLuint uiRectVAO = 0;
+static GLuint uiRectVBO = 0;
+
+static GLuint uiTextProgram = 0;
+static GLuint uiTextVAO = 0;
+static GLuint uiTextVBO = 0;
+static GLuint uiFontTex = 0;
+static const size_t UI_MAX_TEXT_VERTS = 4096 * 6; // up to 4096 glyphs
+
+static const char* uiRectVS = R"GLSL(
+#version 430 core
+layout(location = 0) in vec2 aPos; // pixel coords (top-left origin)
+uniform mat4 uOrtho;
+void main() {
+    gl_Position = uOrtho * vec4(aPos, 0.0, 1.0);
+}
+)GLSL";
+
+static const char* uiRectFS = R"GLSL(
+#version 430 core
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+    fragColor = uColor;
+}
+)GLSL";
+
+static const char* uiTextVS = R"GLSL(
+#version 430 core
+layout(location = 0) in vec2 aPos; // pixel coords
+layout(location = 1) in vec2 aUV;  // [0..1] atlas coords
+uniform mat4 uOrtho;
+out vec2 vUV;
+void main() {
+    vUV = aUV;
+    gl_Position = uOrtho * vec4(aPos, 0.0, 1.0);
+}
+)GLSL";
+
+static const char* uiTextFS = R"GLSL(
+#version 430 core
+in vec2 vUV;
+uniform sampler2D uFontAtlas;
+uniform vec4 uColor;
+out vec4 fragColor;
+void main() {
+    float alpha = texture(uFontAtlas, vUV).r;
+    if (alpha < 0.05) discard;
+    fragColor = vec4(uColor.rgb, uColor.a * alpha);
+}
+)GLSL";
+
+static void makeOrtho2DMat4(float left, float right, float bottom, float top, float* out) {
+    memset(out, 0, sizeof(float) * 16);
+    out[0]  =  2.0f / (right - left);
+    out[5]  =  2.0f / (top - bottom);
+    out[10] = -1.0f;
+    out[12] = -(right + left) / (right - left);
+    out[13] = -(top + bottom) / (top - bottom);
+    out[15] =  1.0f;
+}
+
+static GLuint linkProgram2D(const char* vsSrc, const char* fsSrc) {
+    GLuint vs = compileShader(GL_VERTEX_SHADER, vsSrc);
+    GLuint fs = compileShader(GL_FRAGMENT_SHADER, fsSrc);
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+
+    GLint ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetProgramInfoLog(prog, sizeof(log), NULL, log);
+        fprintf(stderr, "ERROR: 2D UI program link failed:\n%s\n", log);
+    }
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return prog;
+}
+
 
 /************************** File / Str Functions **********************************/
 
@@ -897,6 +989,7 @@ void cameraText(void)
       forwardX, forwardY, forwardZ);
 }
 
+/*
 // Render 2D UI Sidebar, with Text and Buttons
 void renderUI() {
     //-------Setup-----------//
@@ -982,9 +1075,321 @@ void renderUI() {
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
     glEnable(GL_DEPTH_TEST);
+}*/
+
+//********************render UI************************//
+
+// Standard 8x8 ASCII bitmasks for printable characters 0x20 (' ') .. 0x7E ('~').
+// Bit 0x80 = leftmost pixel (x=0), Bit 0x01 = rightmost pixel (x=7).
+static const uint8_t FONT8X8_ASCII[95][8] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // 0x20 ' '
+    {0x18,0x18,0x18,0x18,0x18,0x00,0x18,0x00}, // 0x21 '!'
+    {0x6C,0x6C,0x24,0x00,0x00,0x00,0x00,0x00}, // 0x22 '"'
+    {0x6C,0x6C,0xFE,0x6C,0xFE,0x6C,0x6C,0x00}, // 0x23 '#'
+    {0x18,0x7E,0xC0,0x7C,0x06,0xFC,0x18,0x00}, // 0x24 '$'
+    {0x00,0xC6,0xCC,0x18,0x30,0x66,0xC6,0x00}, // 0x25 '%'
+    {0x38,0x6C,0x38,0x76,0xDC,0xCC,0x76,0x00}, // 0x26 '&'
+    {0x18,0x18,0x30,0x00,0x00,0x00,0x00,0x00}, // 0x27 '\''
+    {0x0C,0x18,0x30,0x30,0x30,0x18,0x0C,0x00}, // 0x28 '('
+    {0x30,0x18,0x0C,0x0C,0x0C,0x18,0x30,0x00}, // 0x29 ')'
+    {0x00,0x66,0x3C,0xFF,0x3C,0x66,0x00,0x00}, // 0x2A '*'
+    {0x00,0x18,0x18,0x7E,0x18,0x18,0x00,0x00}, // 0x2B '+'
+    {0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x30}, // 0x2C ','
+    {0x00,0x00,0x00,0x7E,0x00,0x00,0x00,0x00}, // 0x2D '-'
+    {0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00}, // 0x2E '.'
+    {0x06,0x0C,0x18,0x30,0x60,0xC0,0x00,0x00}, // 0x2F '/'
+    {0x7C,0xC6,0xCE,0xD6,0xE6,0xC6,0x7C,0x00}, // 0x30 '0'
+    {0x18,0x38,0x18,0x18,0x18,0x18,0x7E,0x00}, // 0x31 '1'
+    {0x7C,0xC6,0x06,0x1C,0x70,0xC0,0xFE,0x00}, // 0x32 '2'
+    {0x7C,0xC6,0x06,0x3C,0x06,0xC6,0x7C,0x00}, // 0x33 '3'
+    {0x0C,0x1C,0x3C,0x6C,0xFE,0x0C,0x0C,0x00}, // 0x34 '4'
+    {0xFE,0xC0,0xFC,0x06,0x06,0xC6,0x7C,0x00}, // 0x35 '5'
+    {0x38,0x60,0xC0,0xFC,0xC6,0xC6,0x7C,0x00}, // 0x36 '6'
+    {0xFE,0xC6,0x0C,0x18,0x30,0x30,0x30,0x00}, // 0x37 '7'
+    {0x7C,0xC6,0xC6,0x7C,0xC6,0xC6,0x7C,0x00}, // 0x38 '8'
+    {0x7C,0xC6,0xC6,0x7E,0x06,0x0C,0x78,0x00}, // 0x39 '9'
+    {0x00,0x18,0x18,0x00,0x18,0x18,0x00,0x00}, // 0x3A ':'
+    {0x00,0x18,0x18,0x00,0x18,0x18,0x30,0x00}, // 0x3B ';'
+    {0x0C,0x18,0x30,0x60,0x30,0x18,0x0C,0x00}, // 0x3C '<'
+    {0x00,0x00,0x7E,0x00,0x7E,0x00,0x00,0x00}, // 0x3D '='
+    {0x30,0x18,0x0C,0x06,0x0C,0x18,0x30,0x00}, // 0x3E '>'
+    {0x7C,0xC6,0x0C,0x18,0x18,0x00,0x18,0x00}, // 0x3F '?'
+    {0x7C,0xC6,0xDE,0xDE,0xDE,0xC0,0x7C,0x00}, // 0x40 '@'
+    {0x38,0x6C,0xC6,0xC6,0xFE,0xC6,0xC6,0x00}, // 0x41 'A'
+    {0xFC,0x66,0x66,0x7C,0x66,0x66,0xFC,0x00}, // 0x42 'B'
+    {0x3C,0x66,0xC0,0xC0,0xC0,0x66,0x3C,0x00}, // 0x43 'C'
+    {0xF8,0x6C,0x66,0x66,0x66,0x6C,0xF8,0x00}, // 0x44 'D'
+    {0xFE,0x62,0x68,0x78,0x68,0x62,0xFE,0x00}, // 0x45 'E'
+    {0xFE,0x62,0x68,0x78,0x68,0x60,0xF0,0x00}, // 0x46 'F'
+    {0x3C,0x66,0xC0,0xCE,0xC6,0x66,0x3A,0x00}, // 0x47 'G'
+    {0xC6,0xC6,0xC6,0xFE,0xC6,0xC6,0xC6,0x00}, // 0x48 'H'
+    {0x3C,0x18,0x18,0x18,0x18,0x18,0x3C,0x00}, // 0x49 'I'
+    {0x1E,0x0C,0x0C,0x0C,0xCC,0xCC,0x78,0x00}, // 0x4A 'J'
+    {0xE6,0x66,0x6C,0x78,0x6C,0x66,0xE6,0x00}, // 0x4B 'K'
+    {0xF0,0x60,0x60,0x60,0x62,0x66,0xFE,0x00}, // 0x4C 'L'
+    {0xC6,0xEE,0xFE,0xFE,0xD6,0xC6,0xC6,0x00}, // 0x4D 'M'
+    {0xC6,0xE6,0xF6,0xDE,0xCE,0xC6,0xC6,0x00}, // 0x4E 'N'
+    {0x38,0x6C,0xC6,0xC6,0xC6,0x6C,0x38,0x00}, // 0x4F 'O'
+    {0xFC,0x66,0x66,0x7C,0x60,0x60,0xF0,0x00}, // 0x50 'P'
+    {0x7C,0xC6,0xC6,0xC6,0xD6,0x7C,0x0E,0x00}, // 0x51 'Q'
+    {0xFC,0x66,0x66,0x7C,0x6C,0x66,0xE6,0x00}, // 0x52 'R'
+    {0x7C,0xC6,0x60,0x38,0x0C,0xC6,0x7C,0x00}, // 0x53 'S'
+    {0x7E,0x5A,0x18,0x18,0x18,0x18,0x3C,0x00}, // 0x54 'T'
+    {0xC6,0xC6,0xC6,0xC6,0xC6,0xC6,0x7C,0x00}, // 0x55 'U'
+    {0xC6,0xC6,0xC6,0xC6,0xC6,0x6C,0x38,0x00}, // 0x56 'V'
+    {0xC6,0xC6,0xD6,0xFE,0xFE,0xEE,0xC6,0x00}, // 0x57 'W'
+    {0xC6,0xC6,0x6C,0x38,0x6C,0xC6,0xC6,0x00}, // 0x58 'X'
+    {0x66,0x66,0x66,0x3C,0x18,0x18,0x3C,0x00}, // 0x59 'Y'
+    {0xFE,0xC6,0x8C,0x18,0x32,0x66,0xFE,0x00}, // 0x5A 'Z'
+    {0x3C,0x30,0x30,0x30,0x30,0x30,0x3C,0x00}, // 0x5B '['
+    {0xC0,0x60,0x30,0x18,0x0C,0x06,0x00,0x00}, // 0x5C '\\'
+    {0x3C,0x0C,0x0C,0x0C,0x0C,0x0C,0x3C,0x00}, // 0x5D ']'
+    {0x10,0x38,0x6C,0xC6,0x00,0x00,0x00,0x00}, // 0x5E '^'
+    {0x00,0x00,0x00,0x00,0x00,0x00,0xFF,0x00}, // 0x5F '_'
+    {0x30,0x18,0x0C,0x00,0x00,0x00,0x00,0x00}, // 0x60 '`'
+    {0x00,0x00,0x78,0x0C,0x7C,0xCC,0x76,0x00}, // 0x61 'a'
+    {0xE0,0x60,0x7C,0x66,0x66,0x66,0xDC,0x00}, // 0x62 'b'
+    {0x00,0x00,0x7C,0xC6,0xC0,0xC6,0x7C,0x00}, // 0x63 'c'
+    {0x1C,0x0C,0x7C,0xCC,0xCC,0xCC,0x76,0x00}, // 0x64 'd'
+    {0x00,0x00,0x7C,0xC6,0xFE,0xC0,0x7C,0x00}, // 0x65 'e'
+    {0x38,0x6C,0x60,0xF0,0x60,0x60,0xF0,0x00}, // 0x66 'f'
+    {0x00,0x00,0x76,0xCC,0xCC,0x7C,0x0C,0x78}, // 0x67 'g'
+    {0xE0,0x60,0x6C,0x76,0x66,0x66,0xE6,0x00}, // 0x68 'h'
+    {0x18,0x00,0x38,0x18,0x18,0x18,0x3C,0x00}, // 0x69 'i'
+    {0x06,0x00,0x0E,0x06,0x06,0x66,0x66,0x3C}, // 0x6A 'j'
+    {0xE0,0x60,0x66,0x6C,0x78,0x6C,0xE6,0x00}, // 0x6B 'k'
+    {0x38,0x18,0x18,0x18,0x18,0x18,0x3C,0x00}, // 0x6C 'l'
+    {0x00,0x00,0xEC,0xFE,0xFE,0xD6,0xC6,0x00}, // 0x6D 'm'
+    {0x00,0x00,0xDC,0x66,0x66,0x66,0x66,0x00}, // 0x6E 'n'
+    {0x00,0x00,0x7C,0xC6,0xC6,0xC6,0x7C,0x00}, // 0x6F 'o'
+    {0x00,0x00,0xDC,0x66,0x66,0x7C,0x60,0xF0}, // 0x70 'p'
+    {0x00,0x00,0x76,0xCC,0xCC,0x7C,0x0C,0x1E}, // 0x71 'q'
+    {0x00,0x00,0xDC,0x76,0x60,0x60,0xF0,0x00}, // 0x72 'r'
+    {0x00,0x00,0x7E,0xC0,0x7C,0x06,0xFC,0x00}, // 0x73 's'
+    {0x30,0x30,0xFC,0x30,0x30,0x36,0x1C,0x00}, // 0x74 't'
+    {0x00,0x00,0xCC,0xCC,0xCC,0xCC,0x76,0x00}, // 0x75 'u'
+    {0x00,0x00,0xC6,0xC6,0xC6,0x6C,0x38,0x00}, // 0x76 'v'
+    {0x00,0x00,0xC6,0xD6,0xFE,0xFE,0x6C,0x00}, // 0x77 'w'
+    {0x00,0x00,0xC6,0x6C,0x38,0x6C,0xC6,0x00}, // 0x78 'x'
+    {0x00,0x00,0xC6,0xC6,0xCE,0x76,0x06,0x7C}, // 0x79 'y'
+    {0x00,0x00,0xFE,0x8C,0x18,0x32,0xFE,0x00}, // 0x7A 'z'
+    {0x0E,0x18,0x18,0x70,0x18,0x18,0x0E,0x00}, // 0x7B '{'
+    {0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x00}, // 0x7C '|'
+    {0x70,0x18,0x18,0x0E,0x18,0x18,0x70,0x00}, // 0x7D '}'
+    {0x76,0xDC,0x00,0x00,0x00,0x00,0x00,0x00}, // 0x7E '~'
+};
+
+static const uint8_t GLYPH_DEGREE[8] = {
+    0x38,0x44,0x44,0x38,0x00,0x00,0x00,0x00
+};
+
+static void buildAsciiAtlasR8(GLuint* outTex) {
+    const int glyphW = 8, glyphH = 8;
+    const int cols = 16, rows = 8; // 128 codepoints (0..127)
+    const int atlasW = cols * glyphW;
+    const int atlasH = rows * glyphH;
+
+    uint8_t* pixels = (uint8_t*)calloc((size_t)atlasW * atlasH, 1);
+
+    for (int c = 32; c <= 126; c++) {
+        int gx = (c % cols) * glyphW;
+        int gy = (c / cols) * glyphH;
+        const uint8_t* glyph = FONT8X8_ASCII[c - 32];
+        for (int y = 0; y < glyphH; y++) {
+            uint8_t row = glyph[y];
+            for (int x = 0; x < glyphW; x++) {
+                if (row & (0x80u >> x)) {
+                    pixels[(gy + y) * atlasW + (gx + x)] = 255u;
+                }
+            }
+        }
+    }
+
+    glGenTextures(1, outTex);
+    glBindTexture(GL_TEXTURE_2D, *outTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, atlasW, atlasH, 0, GL_RED, GL_UNSIGNED_BYTE, pixels);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    free(pixels);
+}
+
+void initUIResources() {
+    uiRectProgram = linkProgram2D(uiRectVS, uiRectFS);
+    uiTextProgram = linkProgram2D(uiTextVS, uiTextFS);
+
+    // Dynamic quad VBO for rectangles (2 triangles = 6 vec2s)
+    glGenVertexArrays(1, &uiRectVAO);
+    glBindVertexArray(uiRectVAO);
+    glGenBuffers(1, &uiRectVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, uiRectVBO);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 2 * 6, NULL, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 2, (void*)0);
+    glBindVertexArray(0);
+
+    // Dynamic vertex buffer for text: pos.xy, uv.xy (4 floats per vertex)
+    glGenVertexArrays(1, &uiTextVAO);
+    glBindVertexArray(uiTextVAO);
+    glGenBuffers(1, &uiTextVBO);
+    glBindBuffer(GL_ARRAY_BUFFER, uiTextVBO);
+    glBufferData(GL_ARRAY_BUFFER, UI_MAX_TEXT_VERTS * sizeof(float) * 4, NULL, GL_DYNAMIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (void*)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, (void*)(sizeof(float) * 2));
+    glBindVertexArray(0);
+
+    buildAsciiAtlasR8(&uiFontTex);
+}
+
+static void drawRect2D(const float* ortho, float x0, float y0, float x1, float y1,
+                       float r, float g, float b, float a) {
+    float verts[12] = {
+        x0, y0,
+        x1, y0,
+        x1, y1,
+        x0, y0,
+        x1, y1,
+        x0, y1
+    };
+
+    glUseProgram(uiRectProgram);
+    glUniformMatrix4fv(glGetUniformLocation(uiRectProgram, "uOrtho"), 1, GL_FALSE, ortho);
+    glUniform4f(glGetUniformLocation(uiRectProgram, "uColor"), r, g, b, a);
+
+    glBindVertexArray(uiRectVAO);
+    glBindBuffer(GL_ARRAY_BUFFER, uiRectVBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+}
+
+static void appendTextQuads(std::vector<float>& outVerts, const char* text,
+                            float x, float y, float scale) {
+    const int cols = 16, rows = 8;
+    const float glyphW = 8.0f * scale;
+    const float glyphH = 8.0f * scale;
+    float cursorX = x;
+
+    for (const char* p = text; *p != '\0'; ++p) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '\n') {
+            cursorX = x;
+            y += glyphH + 4.0f;
+            continue;
+        }
+        if (c == 0xC2u && (unsigned char)*(p++) == 0xB0u) {
+            // Draw degree glyph '°' using 'o'
+            c = 'o';
+        }
+        float u0 = (float)(c % cols) / (float)cols;
+        float v0 = (float)(c / cols) / (float)rows;
+        float u1 = u0 + 1.0f / (float)cols;
+        float v1 = v0 + 1.0f / (float)rows;
+
+        float x0 = cursorX, y0 = y;
+        float x1 = cursorX + glyphW, y1 = y + glyphH;
+
+        float quad[24] = {
+            x0, y0, u0, v0,
+            x1, y0, u1, v0,
+            x1, y1, u1, v1,
+            x0, y0, u0, v0,
+            x1, y1, u1, v1,
+            x0, y1, u0, v1
+        };
+        outVerts.insert(outVerts.end(), quad, quad + 24);
+        cursorX += glyphW;
+    }
+}
+
+void renderUI() {
+    int width  = glutGet(GLUT_WINDOW_WIDTH);
+    int height = glutGet(GLUT_WINDOW_HEIGHT);
+    if (width <= 0 || height <= 0) return;
+
+    float ortho[16];
+    makeOrtho2DMat4(0.0f, (float)width, (float)height, 0.0f, ortho);
+
+    GLboolean depthWasEnabled = glIsEnabled(GL_DEPTH_TEST);
+    GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Sidebar background & camera button
+    drawRect2D(ortho, 0.0f, 0.0f, (float)SIDEBAR_WIDTH, (float)height, 0.15f, 0.15f, 0.15f, 1.0f);
+
+    int btnY = 300;
+    btn_cam_mode.xleft  = 10;
+    btn_cam_mode.xright = 220;
+    btn_cam_mode.yupper = btnY;
+    btn_cam_mode.ylower = btnY + 40;
+
+    drawRect2D(ortho,
+               (float)btn_cam_mode.xleft,  (float)btn_cam_mode.yupper,
+               (float)btn_cam_mode.xright, (float)btn_cam_mode.ylower,
+               0.3f, 0.3f, 0.5f, 1.0f);
+
+    // Batch debug strings + button label
+    std::vector<float> textVerts;
+    textVerts.reserve(2048);
+
+    const char* lines[] = {
+        fpsString, rocString, TID_String, ambientString,
+        camStrPos, camStrTarget, camStrYaw, camStrPitch,
+        camStrTYaw, camStrTPitch, camStrDir, camStrDis, camStrForward
+    };
+    const int lineY[] = {
+        20, 40, 60, 80,
+        120, 140, 160, 180,
+        200, 220, 240, 260, 280
+    };
+    for (int i = 0; i < 13; i++) {
+        appendTextQuads(textVerts, lines[i], 10.0f, (float)lineY[i], 2.0f);
+    }
+
+    char btnText[64];
+    snprintf(btnText, sizeof(btnText), "Mode: %s",
+             (currentCamMode == CAM_FREECAM) ? "Freecam" : "Orbit");
+    appendTextQuads(textVerts, btnText, 20.0f, (float)(btnY + 12), 2.0f);
+
+    if (!textVerts.empty()) {
+        size_t vertCount = textVerts.size() / 4;
+        if (vertCount > UI_MAX_TEXT_VERTS) vertCount = UI_MAX_TEXT_VERTS;
+
+        glUseProgram(uiTextProgram);
+        glUniformMatrix4fv(glGetUniformLocation(uiTextProgram, "uOrtho"), 1, GL_FALSE, ortho);
+        glUniform4f(glGetUniformLocation(uiTextProgram, "uColor"), 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniform1i(glGetUniformLocation(uiTextProgram, "uFontAtlas"), 0);
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, uiFontTex);
+
+        glBindVertexArray(uiTextVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, uiTextVBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, vertCount * sizeof(float) * 4, textVerts.data());
+        glDrawArrays(GL_TRIANGLES, 0, (GLsizei)vertCount);
+        glBindVertexArray(0);
+    }
+
+    glUseProgram(0);
+    if (!blendWasEnabled) glDisable(GL_BLEND);
+    if (depthWasEnabled)  glEnable(GL_DEPTH_TEST);
+    logGLErrors("renderUI");
 }
 
 
+
+
+
+//********************display********************//
 void display() {
     frameCount++;
     int currentTime = glutGet(GLUT_ELAPSED_TIME);
@@ -1403,6 +1808,8 @@ int main(int argc, char** argv) {
     const GLubyte* version = glGetString(GL_VERSION);
     printf("OpenGL Version: %s\n", version);
     //------
+
+    initUIResources();
 
     glEnable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
