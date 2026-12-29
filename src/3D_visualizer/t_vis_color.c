@@ -1285,7 +1285,8 @@ static void appendTextQuads(std::vector<float>& outVerts, const char* text,
         }
         if (c == 0xC2u && (unsigned char)*(++p) == 0xB0u) {
             // Draw degree glyph '°' using 'o'
-            c = 'o';
+            //c = 'o';
+            continue; //don't draw '°'
         }
         float u0 = (float)(c % cols) / (float)cols;
         float v0 = (float)(c / cols) / (float)rows;
@@ -1335,7 +1336,7 @@ void renderUI() {
     drawRect2D(ortho,
                (float)btn_cam_mode.xleft,  (float)btn_cam_mode.yupper,
                (float)btn_cam_mode.xright, (float)btn_cam_mode.ylower,
-               0.3f, 0.3f, 0.5f, 1.0f);
+               0.3f, 0.3f, 0.3f, 1.0f);
 
     // Batch debug strings + button label
     std::vector<float> textVerts;
@@ -1366,7 +1367,8 @@ void renderUI() {
 
         glUseProgram(uiTextProgram);
         glUniformMatrix4fv(glGetUniformLocation(uiTextProgram, "uOrtho"), 1, GL_FALSE, ortho);
-        glUniform4f(glGetUniformLocation(uiTextProgram, "uColor"), 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniform4f(glGetUniformLocation(uiTextProgram, "uColor"),
+          0.15f, 0.7f, 0.25f, 1.0f); //Text Color: Dark Green
         glUniform1i(glGetUniformLocation(uiTextProgram, "uFontAtlas"), 0);
 
         glActiveTexture(GL_TEXTURE0);
@@ -1407,14 +1409,15 @@ void display() {
     int winWidth = glutGet(GLUT_WINDOW_WIDTH);
     int winHeight = glutGet(GLUT_WINDOW_HEIGHT);
     int renderWidth = winWidth - SIDEBAR_WIDTH;
+    //Prevent dividing by 0, or inverting the projection
+    if (renderWidth < 1) renderWidth = 1;
+    if (winHeight < 1) winHeight = 1;
 
-    // ==========================================
     // Render 3D Scene, Restricted to Right Side
-    // ==========================================
     // Set viewport only for the 3D portion
     glViewport(SIDEBAR_WIDTH, 0, renderWidth, winHeight);
 
-    float aspect = (float)glutGet(GLUT_WINDOW_WIDTH) / (float)glutGet(GLUT_WINDOW_HEIGHT);
+    float aspect = (float)renderWidth / (float)winHeight;
 
     // Projection Matrix (gluPerspective equivalent)
     float fov = 45.0f * M_PI / 180.0f;
