@@ -4,7 +4,6 @@
 #include <ctype.h>
 
 #define FREEGLUT_STATIC 1
-
 #include <GL/glew.h>
 #include <GL/freeglut.h>
 #include <GL/glu.h>
@@ -17,26 +16,13 @@
 #include <vector>
 #include <string.h>
 
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <pthread.h>
-#include <unistd.h> //read(), close()
-#endif
-
-#ifdef _WIN32
-HANDLE hPipeReaderThread = NULL;
-DWORD pipeReaderThreadId = 0;
-#else
-pthread_t pipeReaderThread;
-#endif
 
 #include <limits.h>
 // Atomic variable shared between background pipe_reader thread and OpenGL main thread
 #include <atomic>
 std::atomic<unsigned int> current_TID(0);
-std::atomic<bool> replot_requested(false); //Sentinel val UINT_MAX
-
+//reacts to Sentinel val UINT_MAX over stdin pipe
+std::atomic<bool> replot_requested(false);
 
 #include "cm/cm.h" //color_mapper
 int compile_color_config(FILE* fp);
@@ -92,9 +78,13 @@ rect btn_cam_mode = {0};
 int buttonDown = 0;
 int keys[256] = {0};
 
-// Track data
+//Set in read_file.inl
+Config config = {0};
+
+// Track data, Set in read_file.inl
 Track* tracks = NULL;
 unsigned int numTracks = 0;
+
 
 #include "lookat.inl" // makeOrtho Matrix
 #include "shaders.inl"

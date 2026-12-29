@@ -1,3 +1,17 @@
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h> //read(), close()
+#endif
+
+#ifdef _WIN32
+HANDLE hPipeReaderThread = NULL;
+DWORD pipeReaderThreadId = 0;
+#else
+pthread_t pipeReaderThread;
+#endif
+
 //Reads uint32 values from stdin, and saves them to current_TID atomic.
 #ifdef _WIN32
 DWORD WINAPI pipe_reader_thread(LPVOID lpParam) {

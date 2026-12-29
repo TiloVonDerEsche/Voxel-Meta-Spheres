@@ -1,5 +1,3 @@
-Config config = {0};
-
 int read_config(const char* filename, Config* config) {
     printf("Opening %s...\n", filename);
     FILE* file = fopen(filename, "r");
@@ -34,10 +32,8 @@ int read_config(const char* filename, Config* config) {
     return SUCCESS;
 }
 
-void read_track_list(const char* filename) {
-    printf("Opening %s...\n", filename);
-    FILE* file = fopen(filename, "r");
-    if (!file) {
+void read_track_list(const char* filename) { printf("Opening %s...\n", 
+    filename); FILE* file = fopen(filename, "r"); if (!file) {
         printf("Failed to open %s\n", filename);
         exit(1);
     }
