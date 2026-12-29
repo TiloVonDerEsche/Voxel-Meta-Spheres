@@ -314,206 +314,9 @@ static GLuint linkProgram2D(const char* vsSrc, const char* fsSrc) {
 }
 
 
-/************************** File / Str Functions **********************************/
-
-
-//Reads uint32 values from stdin, and saves them to current_TID atomic.
-#ifdef _WIN32
-DWORD WINAPI pipe_reader_thread(LPVOID lpParam) {
-#else
-void* pipe_reader_thread(void* arg) {
-#endif
-    printf("[3D_Vis] Starting pipe_reader_thread...\n");
-
-    uint32_t received_value;
-
-    // Read raw bytes from stdin file descriptor
-    while (1) {
-        ssize_t bytes_read;
-#ifdef _WIN32
-        DWORD total_read = 0;
-        // Using ReadFile for Windows handles/stdin descriptor
-	HANDLE hStdin = GetStdHandle(STD_INPUT_HANDLE);
-	fprintf(stdout, "[3D_Vis] Calling ReadFile on stdin handle: %p\n", hStdin); fflush(stdout);
-        BOOL success = ReadFile(hStdin, &received_value, sizeof(uint32_t), &total_read, NULL);
-        if (!success || total_read == 0) {
-	   fprintf(stderr, "[3D_Vis] ReadFile failed or EOF reached.\n"
-		" GetLastError: %lu\n", GetLastError());
-           fflush(stderr);
-           break;}
-        //NOTE might cause unintended exiting
-#else
-        bytes_read = read(0, &received_value, sizeof(uint32_t));
-        if (bytes_read <= 0) { break; }
-        //NOTE might cause unintended exiting
-#endif
-        //sentinel value, used as signal for replot,
-        //due to external track_list.csv modification
-        if (received_value == UINT32_MAX) {
-            replot_requested.store(true, std::memory_order_release);
-            printf("[3D_Vis] Background thread received replot sentinel.\n");
-            continue; //skip T_ID logic
-        } else if (received_value < numTracks) {
-            current_TID = received_value;
-        } else {
-            current_TID = numTracks - 1;
-            fprintf(stderr, "[3D_Vis] Warning: Received out of bounds T_ID: %u, clamped to %u!\n",
-              received_value, current_TID.load());
-        }
-        printf("[3D_Vis] Background thread received T_ID: %u\n", current_TID.load());
-    }
-
-    return 0;
-}
-
-
-void start_pipe_listener_thread() {
-#ifdef _WIN32
-    hPipeReaderThread = CreateThread(NULL, 0, pipe_reader_thread, NULL, 0, &pipeReaderThreadId);
-    if (hPipeReaderThread == NULL) {
-        fprintf(stderr, "Error: Failed to create Windows pipe reader thread.\n");
-    }
-#else
-    int rc = pthread_create(&pipeReaderThread, NULL, pipe_reader_thread, NULL);
-    if (rc != 0) {
-        fprintf(stderr, "Error: Failed to create POSIX pthread.\n");
-    }
-#endif
-}
-
-
-
-//Close pipeReaderThread, when exiting the 3D_Vis Application
-void close_window_callback(void) {
-    static int is_closing = 0;
-    if (is_closing) return; // Prevent re-entry
-    is_closing = 1;
-
-    //cleanup_plot_resources();
-    printf("[3D_Vis] Window closed. Shutting down background pipe reader...\n");
-
-    //Force close the underlying input file descriptor/handle
-#ifdef _WIN32
-    //TODO test on windows!
-    HANDLE hStdin = GetStdHandle(STD_INPUT_HANDLE);
-    if (hStdin != INVALID_HANDLE_VALUE) {
-        CancelSynchronousIo(hPipeReaderThread);
-        CloseHandle(hStdin);
-    }
-#else
-    // Cancel the background thread blocked on read(0, ...)
-    pthread_cancel(pipeReaderThread);
-    close(0);
-#endif
-
-    //Join the background thread
-#ifdef _WIN32
-    if (hPipeReaderThread != NULL) {
-        DWORD waitResult = WaitForSingleObject(hPipeReaderThread, 1000);
-        if (waitResult == WAIT_TIMEOUT) {
-            fprintf(stderr, "[3D_Vis] Warning: Pipe reader thread did not exit in time, terminating...\n");
-            TerminateThread(hPipeReaderThread, 1);
-        }
-        CloseHandle(hPipeReaderThread);
-        hPipeReaderThread = NULL;
-    }
-#else
-    void* res;
-    int rc = pthread_join(pipeReaderThread, &res);
-    if (rc != 0 && rc != ESRCH) {
-        fprintf(stderr, "[3D_Vis] Error: Failed to join POSIX pthread (code: %d).\n", rc);
-    }
-#endif
-
-    printf("[3D_Vis] Exiting 3D_Visualizer...\n");
-    exit(0);
-}
-
-
-//----------------
-
-int read_config(const char* filename, Config* config) {
-    printf("Opening %s...\n", filename);
-    FILE* file = fopen(filename, "r");
-    if (file == NULL) {
-        fprintf(stderr, "Error: Could not open config file %s\n", filename);
-        return FAILURE;
-    }
-
-    char line[512];
-    while (fgets(line, sizeof(line), file)) {
-        char* trimmed = trim(line);
-        if (strlen(trimmed) == 0 || trimmed[0] == '/' || trimmed[0] == '#') {
-            continue;
-        }
-        char* key;
-        char* value;
-        parse_line(trimmed, &key, &value);
-        if (!key || !value) continue;
-
-        if (strcmp(key, "tracks_to_plot") == 0) {
-            strncpy(config->tracks_to_plot, value, sizeof(config->tracks_to_plot) - 1);
-            config->tracks_to_plot[sizeof(config->tracks_to_plot) - 1] = '\0';
-        } else if (strcmp(key, "horizontal_radius") == 0) {
-            config->horizontal_radius = atof(value);
-        } else if (strcmp(key, "vertical_radius") == 0) {
-            config->vertical_radius = atof(value);
-        } else if (strcmp(key, "debug_prints") == 0) {
-            config->debug = atoi(value);
-        }
-    }
-    fclose(file);
-    return SUCCESS;
-}
-
-void read_track_list(const char* filename) {
-    printf("Opening %s...\n", filename);
-    FILE* file = fopen(filename, "r");
-    if (!file) {
-        printf("Failed to open %s\n", filename);
-        exit(1);
-    }
-
-    const char* fname = "color.cmap";
-    FILE* colorf = fopen(fname, "r");
-    if(compile_color_config(colorf) == SUCCESS) {
-      printf("Compiled %s successfully!\n",fname);
-    } else {
-      fprintf(stderr,"Failed to compile %s!\n",fname);
-      //NOTE should we exit here?
-      exit(1);
-    }
-
-    char line[256];
-    fgets(line, sizeof(line), file); // Skip header
-
-    int count = 0;
-    //TODO Replace with fseek end, see NOTE
-    while (fgets(line, sizeof(line), file)) count++;
-    numTracks = count;
-    tracks = (Track*)calloc(numTracks, sizeof(Track));
-    rewind(file); //NOTE seek END and then rewind should be better
-    fgets(line, sizeof(line), file); // Skip header again
-
-    int i = 0;
-    while (fgets(line, sizeof(line), file) && i < numTracks) {
-        sscanf(line, "%u,%f,%f,%f, %f,%f,%f, %f,%f, %u, %u,%f, %f",
-               &tracks[i].id,
-               &tracks[i].start_x, &tracks[i].start_y, &tracks[i].start_z,
-               &tracks[i].end_x, &tracks[i].end_y, &tracks[i].end_z,
-               &tracks[i].b, &tracks[i].c,
-               &tracks[i].g_code,
-               &tracks[i].laser_status,  &tracks[i].laser_power,
-               &tracks[i].machine_speed);
-        tracks[i].hradius = config.horizontal_radius;
-        tracks[i].vradius = config.vertical_radius;
-        tracks[i].color = (Color){0,0,0};
-        map_color(&tracks[i]); //NOTE Uses compiled color_mapper AST
-        i++;
-    }
-    fclose(file);
-    if (colorf) fclose(colorf);
-}
+//TODO find SegFault, produced by using animation.sh for a few seconds
+#include "pipe_reader.inl"
+#include "read_file.inl"
 
 /****************************************************************/
 static void logGLErrors(const char* tag) {
@@ -812,108 +615,24 @@ void renderVoxelMetaballs(const float* projMat, const float* viewMat, float ambi
     glUseProgram(0);
 }
 
-//-------Math Section / OGL Legay Replacement Functions
-// Build a right-handed lookAt matrix in column-major order for OpenGL uniforms (Z-up)
-static void makeLookAtMat4(
-    float eyeX, float eyeY, float eyeZ,
-    float centerX, float centerY, float centerZ,
-    float upX, float upY, float upZ,
-    float* outMat
-) {
-    float fx = centerX - eyeX;
-    float fy = centerY - eyeY;
-    float fz = centerZ - eyeZ;
-    float flen = sqrtf(fx * fx + fy * fy + fz * fz);
-    if (flen > 1e-6f) { fx /= flen; fy /= flen; fz /= flen; }
-
-    // s = normalize(f x up)
-    float sx = fy * upZ - fz * upY;
-    float sy = fz * upX - fx * upZ;
-    float sz = fx * upY - fy * upX;
-    float slen = sqrtf(sx * sx + sy * sy + sz * sz);
-    if (slen > 1e-6f) { sx /= slen; sy /= slen; sz /= slen; }
-
-    // u = s x f
-    float ux = sy * fz - sz * fy;
-    float uy = sz * fx - sx * fz;
-    float uz = sx * fy - sy * fx;
-
-    outMat[0] = sx;  outMat[4] = sy;  outMat[8]  = sz;  outMat[12] = -(sx * eyeX + sy * eyeY + sz * eyeZ);
-    outMat[1] = ux;  outMat[5] = uy;  outMat[9]  = uz;  outMat[13] = -(ux * eyeX + uy * eyeY + uz * eyeZ);
-    outMat[2] = -fx; outMat[6] = -fy; outMat[10] = -fz; outMat[14] =  (fx * eyeX + fy * eyeY + fz * eyeZ);
-    outMat[3] = 0.0f;outMat[7] = 0.0f;outMat[11] = 0.0f;outMat[15] = 1.0f;
-}
 
 
-//------------Clean Up
-static void deleteBufferIfValid(GLuint* buf) {
-    if (buf && *buf != 0u) {
-        glDeleteBuffers(1, buf);
-        *buf = 0u;
-    }
-}
+#include "ui_sidebar.inl"
 
-static void deleteVaoIfValid(GLuint* vao) {
-    if (vao && *vao != 0u) {
-        glDeleteVertexArrays(1, vao);
-        *vao = 0u;
-    }
-}
-
-static void deleteProgramIfValid(GLuint* prog) {
-    if (prog && *prog != 0u) {
-        glDeleteProgram(*prog);
-        *prog = 0u;
-    }
-}
-
-void cleanup_plot_resources(void) {
-    // Delete OpenGL buffers, VAOs, and shader programs (safe on the GL thread)
-    deleteBufferIfValid(&cylinderVBO);
-    deleteBufferIfValid(&cylinderNormalVBO);
-    deleteBufferIfValid(&instanceVBO);
-
-    deleteVaoIfValid(&voxelVAO);
-    deleteBufferIfValid(&voxelVBO);
-    deleteBufferIfValid(&sphereSSBO);
-    deleteBufferIfValid(&atomicCounterBuf);
-
-    deleteProgramIfValid(&shaderProgram);
-    deleteProgramIfValid(&computeProgram);
-
-    // Reset voxel/mesh state
-    cylinderVertexCount = 0;
-    voxelVertexCount = 0u;
-    maxVoxelVertices = 0u;
-
-    // Free CPU track array
-    free(tracks);
-    tracks = NULL;
-    numTracks = 0u;
-
-    logGLErrors("cleanup_plot_resources");
-}
-//-----
-
-//TODO Refactor this giant file
-void point_cam_at_target() {
-  // camera facing current_track start point
-  if (numTracks > 0) { //TODO make this work
-          smoothTargetX = targetX;
-          smoothTargetY = targetY;
-          smoothTargetZ = targetZ;
-          camX = targetX;
-          camY = targetY - 50.0f;
-          camZ = targetZ + 10.0f;
-          orbitRadius = 50.0f;
-          orbitAngle = 0.0f;
-          orbitPitch = 15.0f;
-  }
-}
+//TODO VOXEL_ / CYLINDER_MODE
+// #if defined VOXEL_MODE
+//   #include "voxel/shaders.inl"
+//   #include "voxel/display.inl"
+// #elif defined CYLINDER_MODE
+//   #include "cylinder/shaders.inl"
+//   #include "cylinder/display.inl"
+#include "lookat.inl"
+#include "display.inl"
+#include "cleanup.inl"
 
 void plot_track_list() {
   cleanup_plot_resources(); //clean previous plot
-      read_track_list(config.tracks_to_plot);
+  read_track_list(config.tracks_to_plot);
 
   // Initialize Shaders and GPU Instanced Buffers
   initShaders();
@@ -930,22 +649,11 @@ void plot_track_list() {
       computeShaderSource // your #version 430 core compute shader string
   );
 }
-//---------------------------------
 
-
-
-#include "ui_sidebar.inl"
-
-//TODO VOXEL_ / CYLINDER_MODE
-// #if defined VOXEL_MODE
-//   #include "voxel/shaders.inl"
-//   #include "voxel/display.inl"
-// #elif defined CYLINDER_MODE
-//   #include "cylinder/shaders.inl"
-//   #include "cylinder/display.inl"
-#include "display.inl"
 #include "mouse.inl"
 #include "keyboard.inl"
+
+//---------------------------------
 
 int main(int argc, char** argv) {
     read_config("plot.cconf", &config);
