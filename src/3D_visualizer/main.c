@@ -94,24 +94,21 @@ unsigned int numTracks = 0;
 #include "pipe_reader.inl"
 #include "read_file.inl"
 
-/****************************************************************/
-static void logGLErrors(const char* tag) {
+static void logGLErrors(const char* tag) { //glDebug.inl
     GLenum e;
     while ((e = glGetError()) != GL_NO_ERROR) {
         fprintf(stderr, "[GLERR:%s] 0x%X\n", tag, e);
     }
 }
 
-
-
-
-//---------------------------------
-
 #include "cylinder/render.inl"
 #include "voxel/render.inl"
 
 #include "ui_sidebar.inl"
 
+//TODO Reimplement glorious CYLINDER_MODE
+//NOTE Should we let CYLINDER_MODE remain on the old OPENGL Version
+//for compatibility?
 //TODO VOXEL_ / CYLINDER_MODE
 // #if defined VOXEL_MODE
 //   #include "voxel/shaders.inl"
