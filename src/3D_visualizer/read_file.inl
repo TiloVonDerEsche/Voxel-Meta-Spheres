@@ -1,3 +1,5 @@
+Config config = {0};
+
 int read_config(const char* filename, Config* config) {
     printf("Opening %s...\n", filename);
     FILE* file = fopen(filename, "r");

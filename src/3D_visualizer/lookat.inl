@@ -1,4 +1,16 @@
 //-------Math Section / OGL Legay Replacement Functions
+
+static void makeOrtho2DMat4(float left, float right, float bottom, float top,
+  float* out) {
+    memset(out, 0, sizeof(float) * 16);
+    out[0]  =  2.0f / (right - left);
+    out[5]  =  2.0f / (top - bottom);
+    out[10] = -1.0f;
+    out[12] = -(right + left) / (right - left);
+    out[13] = -(top + bottom) / (top - bottom);
+    out[15] =  1.0f;
+}
+
 // Build a right-handed lookAt matrix in column-major order for OpenGL uniforms (Z-up)
 static void makeLookAtMat4(
     float eyeX, float eyeY, float eyeZ,
