@@ -1326,11 +1326,11 @@ void renderUI() {
     // Sidebar background & camera button
     drawRect2D(ortho, 0.0f, 0.0f, (float)SIDEBAR_WIDTH, (float)height, 0.15f, 0.15f, 0.15f, 1.0f);
 
-    int btnY = 300;
-    btn_cam_mode.xleft  = 10;
-    btn_cam_mode.xright = 220;
+    int btnY = 200;
+    btn_cam_mode.xleft  = 5;
+    btn_cam_mode.xright = 180;
     btn_cam_mode.yupper = btnY;
-    btn_cam_mode.ylower = btnY + 40;
+    btn_cam_mode.ylower = btnY + 30;
 
     drawRect2D(ortho,
                (float)btn_cam_mode.xleft,  (float)btn_cam_mode.yupper,
@@ -1347,18 +1347,18 @@ void renderUI() {
         camStrTYaw, camStrTPitch, camStrDir, camStrDis, camStrForward
     };
     const int lineY[] = {
-        20, 40, 60, 80,
-        120, 140, 160, 180,
-        200, 220, 240, 260, 280
+        10, 20, 30, 50,
+        70, 80, 100, 110,
+        120, 130, 140, 160, 170
     };
     for (int i = 0; i < 13; i++) {
-        appendTextQuads(textVerts, lines[i], 10.0f, (float)lineY[i], 2.0f);
+        appendTextQuads(textVerts, lines[i], 5.0f, (float)lineY[i], 1.0f);
     }
 
     char btnText[64];
     snprintf(btnText, sizeof(btnText), "Mode: %s",
              (currentCamMode == CAM_FREECAM) ? "Freecam" : "Orbit");
-    appendTextQuads(textVerts, btnText, 20.0f, (float)(btnY + 12), 2.0f);
+    appendTextQuads(textVerts, btnText, 15.0f, (float)(btnY + 10), 1.5f);
 
     if (!textVerts.empty()) {
         size_t vertCount = textVerts.size() / 4;
