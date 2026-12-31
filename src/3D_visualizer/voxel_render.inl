@@ -163,10 +163,16 @@ void initVoxelMetaballGPU(
     voxelVertexCount = mappedCount ? (*mappedCount) : 0u;
     glUnmapBuffer(GL_ATOMIC_COUNTER_BUFFER);
 
+    printf("\rvoxelVertexCount %% 3u=%u\
+           \r\nvoxelVertexCount %% 4u=%u\
+	   \r\nvoxelVertexCount %% 6u=%u\n",
+	   voxelVertexCount % 3u,
+	   voxelVertexCount % 4u,
+	   voxelVertexCount % 6u);
     if (voxelVertexCount > maxVoxelVertices) {
         voxelVertexCount = maxVoxelVertices;
+	printf("[VoxelError] Reached maxVoxelVertices!\n");
     }
-
 
     //--------Vertex / Triangles Emitted=0 Debug:
     printf("[VoxelDebug] Post-readback emitted vertices: %u (triangles: %u)\n",

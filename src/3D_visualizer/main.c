@@ -101,21 +101,25 @@ static void logGLErrors(const char* tag) { //glDebug.inl
     }
 }
 
-#include "cylinder/render.inl"
-#include "voxel/render.inl"
-
-#include "ui_sidebar.inl"
+#define VOXEL_MODE
 
 //TODO Reimplement glorious CYLINDER_MODE
 //NOTE Should we let CYLINDER_MODE remain on the old OPENGL Version
 //for compatibility?
-//TODO VOXEL_ / CYLINDER_MODE
-// #if defined VOXEL_MODE
-//   #include "voxel/shaders.inl"
-//   #include "voxel/display.inl"
-// #elif defined CYLINDER_MODE
-//   #include "cylinder/shaders.inl"
-//   #include "cylinder/display.inl"
+#if defined VOXEL_MODE
+   #include "voxel_render.inl"
+//   #include "voxel_shaders.inl"
+// #include "voxel/display.inl"
+#elif defined CYLINDER_MODE
+   #include "cylinder_render.inl"
+// #include "cylinder/shaders.inl"
+// #include "cylinder/display.inl"
+#else
+   printf("Both VOXEL_ and CYLINDER_MODE are deactivated!\n\
+   Use f.e.: #define CYLINDER_MODE");
+#endif
+
+#include "ui_sidebar.inl"
 #include "display.inl"
 #include "cleanup.inl"
 
@@ -125,7 +129,11 @@ void plot_track_list() {
 
   // Initialize Shaders and GPU Instanced Buffers
   initShaders();
-  initInstancedBuffers();
+
+  
+  #if defined CYLINDER_MODE
+    initInstancedBuffers();
+  #endif
 
   // Compile compute shader once & build initial voxel metaball VBO on GPU
   float testVoxelSize = 0.1f;
@@ -178,6 +186,7 @@ int main(int argc, char** argv) {
 
     initUIResources();
 
+    glDisable(GL_CULL_FACE); // TODO Remove
     glEnable(GL_DEPTH_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 

@@ -51,12 +51,11 @@ else
 endif
 
 OUT = $(ROOT_DIR)meta_ball_visualizer$(SUFFIX).$(EXE)
-
-
+# INL = 2D_shaders.inl cleanup.inl display.inl keyboard.inl lookat.inl mouse.inl pipe_reader.inl read_file.inl shaders.inl ui_sidebar.inl cylinder/render.inl voxel/render.inl
+INL = $(wildcard *.inl)
 # --- Rules ---
 
 all: $(OUT)
-
 
 cm/color_mapper.tab.c: cm/color_mapper.y
 	cd cm && bison -d color_mapper.y
@@ -67,7 +66,7 @@ cm/lex.yy.c: cm/cm_lex.l cm/color_mapper.tab.c
 shaders_embedded.h: vertex.glsl fragment.glsl embed_shaders.py
 	python3 embed_shaders.py
 
-$(OUT): $(SRC) cm/color_mapper.tab.c cm/cm.h cm/lex.yy.c shaders_embedded.h
+$(OUT): $(SRC) $(INL) cm/color_mapper.tab.c cm/cm.h cm/lex.yy.c shaders_embedded.h
 	@echo "Building for Target: $(TARGET) [$(CC)]"
 	$(CC) $(SRC) cm/lex.yy.c shaders_embedded.h -o $(OUT) $(CFLAGS) $(LDFLAGS) $(LIBS)
 	@echo "Compilation successful: $(OUT)"
